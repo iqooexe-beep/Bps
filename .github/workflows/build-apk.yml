@@ -36,11 +36,10 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
-      - name: Download Bengali PDF font
+      - name: Verify Bengali font
         run: |
-          mkdir -p assets/fonts
-          curl -L --fail --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwght%5D.ttf' -o assets/fonts/NotoSansBengali.ttf
-          test "$(stat -c%s assets/fonts/NotoSansBengali.ttf)" -gt 100000
+          test -f assets/fonts/NotoSansBengali.ttf
+          test -s assets/fonts/NotoSansBengali.ttf
 
       - name: Install dependencies
         run: flutter pub get
@@ -62,3 +61,4 @@ jobs:
         with:
           name: Shop-Management-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
