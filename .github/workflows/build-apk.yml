@@ -36,57 +36,57 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK 36
         run: |
           sdkmanager "platforms;android-36"
-          yes | sdkmanager --licenses || true
+          yes | sdkmanager --licenses
 
-      - name: Set Android compile SDK to 36
+      - name: Update compile SDK
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          files = [
+          paths = [
               Path("android/app/build.gradle"),
               Path("android/app/build.gradle.kts"),
           ]
 
           found = False
 
-          for path in files:
+          for path in paths:
               if not path.exists():
                   continue
 
               found = True
               content = path.read_text()
 
-              content, count1 = re.subn(
-                  r'^(\s*)compileSdkVersion\s+.*$',
-                  r'\g<1>compileSdkVersion 36',
-                  content,
-                  flags=re.MULTILINE
-              )
+              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=)?\s*.*$'
 
-              content, count2 = re.subn(
-                  r'^(\s*)compileSdk\s*=\s*.*$',
+              updated, count = re.subn(
+                  pattern,
                   r'\g<1>compileSdk = 36',
                   content,
                   flags=re.MULTILINE
               )
 
-              path.write_text(content)
+              if count == 0:
+                  raise SystemExit(
+                      f"Could not find compileSdk declaration in {path}"
+                  )
 
-              print(f"Updated {path}: {count1 + count2} line(s)")
+              path.write_text(updated)
+              print(f"Updated {path} to compileSdk 36")
 
           if not found:
-              raise SystemExit("Android app Gradle file not found")
-
+              raise SystemExit("Android Gradle file not found")
           PY
 
       - name: Verify Bengali font
         run: |
-          test -f assets/fonts/NotoSansBengali.ttf
           test -s assets/fonts/NotoSansBengali.ttf
 
       - name: Install dependencies
