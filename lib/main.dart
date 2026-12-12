@@ -1,6 +1,13 @@
 
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import 'core/database/app_database.dart';
 import 'core/services/report_export.dart';
@@ -25,7 +32,7 @@ class _ShopAppState extends State<ShopApp> {
   StoreRecord? store;
   bool loading = true;
   bool bn = true;
-  bool dark = true;
+  bool dark = false;
 
   @override
   void initState() {
@@ -37,7 +44,7 @@ class _ShopAppState extends State<ShopApp> {
     final savedStore = await AppDatabase.instance.getStore();
 
     var language = true;
-    var theme = true;
+    var theme = false;
 
     if (savedStore != null) {
       language =
@@ -47,7 +54,7 @@ class _ShopAppState extends State<ShopApp> {
 
       theme =
           (await AppDatabase.instance.setting(savedStore.id, 'theme') ??
-                  'dark') ==
+                  'light') ==
               'dark';
     }
 
@@ -89,7 +96,7 @@ class _ShopAppState extends State<ShopApp> {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF00C6D4);
+    const seed = Color(0xFF168447);
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -97,8 +104,9 @@ class _ShopAppState extends State<ShopApp> {
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: seed),
-        scaffoldBackgroundColor: const Color(0xFFF3F6FA),
+        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light).copyWith(error: const Color(0xFFD32F2F)),
+        scaffoldBackgroundColor: const Color(0xFFF1F8F2),
+        textTheme: ThemeData.light().textTheme.apply(bodyColor: Colors.black, displayColor: Colors.black).copyWith(bodyMedium: const TextStyle(fontWeight: FontWeight.w600), bodyLarge: const TextStyle(fontWeight: FontWeight.w600)),
         cardTheme: CardThemeData(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -109,13 +117,13 @@ class _ShopAppState extends State<ShopApp> {
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
+          seedColor: const Color(0xFF39FF88),
           brightness: Brightness.dark,
           surface: const Color(0xFF151A20),
         ),
-        scaffoldBackgroundColor: const Color(0xFF0B0F14),
+        scaffoldBackgroundColor: const Color(0xFF07130D),
         cardTheme: CardThemeData(
-          color: const Color(0xFF151A20),
+          color: const Color(0xFF102319),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
@@ -298,17 +306,17 @@ class _HomeShellState extends State<HomeShell> {
     final titles = [
       label('Dashboard', 'ড্যাশবোর্ড'),
       label('New Deposit', 'নতুন জমা'),
-      label('Customers', 'গ্রাহক'),
       label('Areas', 'এলাকা'),
+      label('Customers', 'গ্রাহক'),
       label('Reports', 'রিপোর্ট'),
       label('Settings', 'সেটিংস'),
     ];
 
     final pages = [
-      DashboardPage(store: widget.store, bn: widget.bn),
+      DashboardPage(key: ValueKey('dashboard-$index'), store: widget.store, bn: widget.bn),
       DepositPage(store: widget.store, bn: widget.bn),
-      CustomersPage(store: widget.store, bn: widget.bn),
       AreasPage(store: widget.store, bn: widget.bn),
+      CustomersPage(store: widget.store, bn: widget.bn),
       ReportsPage(store: widget.store, bn: widget.bn),
       SettingsPage(
         store: widget.store,
@@ -335,9 +343,17 @@ class _HomeShellState extends State<HomeShell> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const CircleAvatar(
-                  radius: 26,
-                  child: Icon(Icons.store),
+                FutureBuilder<String?>(
+                  future: AppDatabase.instance.setting(widget.store.id, 'profile_image'),
+                  builder: (context, snapshot) {
+                    final path = snapshot.data;
+                    final exists = path != null && File(path).existsSync();
+                    return CircleAvatar(
+                      radius: 26,
+                      backgroundImage: exists ? FileImage(File(path!)) : null,
+                      child: exists ? null : const Icon(Icons.store),
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -361,12 +377,12 @@ class _HomeShellState extends State<HomeShell> {
             label: Text(label('Joma / Deposit', 'জমা')),
           ),
           NavigationDrawerDestination(
-            icon: const Icon(Icons.people_outline),
-            label: Text(label('Customers', 'গ্রাহক')),
-          ),
-          NavigationDrawerDestination(
             icon: const Icon(Icons.location_on_outlined),
             label: Text(label('Areas', 'এলাকা')),
+          ),
+          NavigationDrawerDestination(
+            icon: const Icon(Icons.people_outline),
+            label: Text(label('Customers', 'গ্রাহক')),
           ),
           NavigationDrawerDestination(
             icon: const Icon(Icons.assessment_outlined),
@@ -456,33 +472,49 @@ class _DashboardPageState extends State<DashboardPage> {
 
               final data = snapshot.data!;
 
-              return GridView.count(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                crossAxisCount: 2,
-                childAspectRatio: 1.25,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
+              final due = (data['total_due'] as num?)?.toInt() ?? 0;
+              final collected = (data['total'] as num?)?.toInt() ?? 0;
+              final remaining = (data['remaining_due'] as num?)?.toInt() ?? 0;
+              final progress = due <= 0 ? 0.0 : (collected / due).clamp(0.0, 1.0);
+              return Column(
                 children: [
-                  StatCard(
-                    title: widget.bn ? 'মোট গ্রাহক' : 'Total customers',
-                    value: '${data['customers']}',
-                    icon: Icons.people,
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    childAspectRatio: 1.18,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    children: [
+                      StatCard(title: widget.bn ? 'মোট ক্রেতা' : 'Total customers', value: '${data['customers']}', icon: Icons.people),
+                      StatCard(title: widget.bn ? 'মোট এলাকা' : 'Total areas', value: '${data['areas']}', icon: Icons.location_on),
+                      StatCard(title: widget.bn ? 'মোট বাকি' : 'Total due', value: money(due), icon: Icons.money_off, valueColor: Colors.red),
+                      StatCard(title: widget.bn ? 'মোট জমা' : 'Total collected', value: money(collected), icon: Icons.account_balance_wallet, valueColor: Colors.green),
+                      StatCard(title: widget.bn ? 'বকেয়া রয়েছে' : 'Remaining due', value: money(remaining), icon: Icons.pending_actions, valueColor: Colors.red),
+                      StatCard(title: widget.bn ? 'পরিশোধিত ক্রেতা' : 'Fully paid customers', value: '${data['paid_customers']}', icon: Icons.verified, valueColor: Colors.green),
+                    ],
                   ),
-                  StatCard(
-                    title: widget.bn ? 'আজকের জমা' : 'Today deposits',
-                    value: money(data['today']),
-                    icon: Icons.today,
-                  ),
-                  StatCard(
-                    title: widget.bn ? 'মোট জমা' : 'Total deposits',
-                    value: money(data['total']),
-                    icon: Icons.account_balance_wallet,
-                  ),
-                  StatCard(
-                    title: widget.bn ? 'মোট লেনদেন' : 'Transactions',
-                    value: '${data['deposit_count']}',
-                    icon: Icons.receipt_long,
+                  const SizedBox(height: 16),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.bn ? 'আদায়ের অগ্রগতি' : 'Collection progress', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 12),
+                          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                            Flexible(child: Text('${widget.bn ? 'আদায় হয়েছে' : 'Collected'}: ${money(collected)}', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold))),
+                            Flexible(child: Text('${widget.bn ? 'বাকি' : 'Remaining'}: ${money(remaining)}', textAlign: TextAlign.end, style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold))),
+                          ]),
+                          const SizedBox(height: 10),
+                          ClipRRect(borderRadius: BorderRadius.circular(20), child: LinearProgressIndicator(value: progress, minHeight: 14, backgroundColor: Colors.red.withOpacity(.18), color: Colors.green)),
+                          const SizedBox(height: 8),
+                          Text('${(progress * 100).toStringAsFixed(1)}% ${widget.bn ? 'আদায় সম্পন্ন' : 'collected'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Text('${widget.bn ? 'মোট আদায়যোগ্য' : 'Total due'}: ${money(due)}'),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               );
@@ -515,11 +547,13 @@ class StatCard extends StatelessWidget {
     required this.title,
     required this.value,
     required this.icon,
+    this.valueColor,
   });
 
   final String title;
   final String value;
   final IconData icon;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -543,6 +577,7 @@ class StatCard extends StatelessWidget {
                 value,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
+                      color: valueColor ?? Theme.of(context).colorScheme.onSurface,
                     ),
               ),
             ),
@@ -725,7 +760,7 @@ class _DepositPageState extends State<DepositPage> {
                   items: customers.map((customer) {
                     return DropdownMenuItem<String>(
                       value: customer['id'] as String,
-                      child: Text(customer['name'] as String),
+                      child: Text('${customer['name']} • ${money(customer['remaining_paisa'])}'),
                     );
                   }).toList(),
                   onChanged: (value) {
@@ -886,6 +921,11 @@ Future<void> showCustomerDialog(
   final notesController = TextEditingController(
     text: existing?['notes'] as String? ?? '',
   );
+  final dueController = TextEditingController(
+    text: existing == null ? '' : (((existing['total_due_paisa'] as num?)?.toInt() ?? 0) / 100).toStringAsFixed(2),
+  );
+  final areas = await AppDatabase.instance.areas(storeId);
+  String? selectedAreaId = existing?['area_id'] as String?;
 
   final fields = <(String, TextEditingController)>[
     (bn ? 'নাম *' : 'Name *', nameController),
@@ -916,6 +956,35 @@ Future<void> showCustomerDialog(
                       ),
                     ),
                   ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: dueController,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(
+                      labelText: bn ? 'মোট বাকি (৳) *' : 'Total due (৳) *',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                DropdownButtonFormField<String>(
+                  value: selectedAreaId,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: bn ? 'এলাকা নির্বাচন করুন *' : 'Select area *',
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: areas.map((area) => DropdownMenuItem<String>(
+                    value: area['id'] as String,
+                    child: Text(area['name'] as String),
+                  )).toList(),
+                  onChanged: (value) => selectedAreaId = value,
+                ),
+                if (areas.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(bn ? 'আগে এলাকা ট্যাব থেকে এলাকা যোগ করুন।' : 'Add an area from the Areas tab first.', style: const TextStyle(color: Colors.red)),
+                  ),
               ],
             ),
           ),
@@ -926,7 +995,7 @@ Future<void> showCustomerDialog(
             ),
             FilledButton(
               onPressed: () async {
-                if (nameController.text.trim().isEmpty) return;
+                if (nameController.text.trim().isEmpty || selectedAreaId == null || double.tryParse(dueController.text.trim()) == null || double.parse(dueController.text.trim()) < 0) return;
 
                 try {
                   await AppDatabase.instance.saveCustomer(
@@ -937,6 +1006,8 @@ Future<void> showCustomerDialog(
                     village: villageController.text,
                     phone: phoneController.text,
                     notes: notesController.text,
+                    areaId: selectedAreaId,
+                    totalDue: double.parse(dueController.text.trim()),
                   );
 
                   if (dialogContext.mounted) {
@@ -962,6 +1033,7 @@ Future<void> showCustomerDialog(
     villageController.dispose();
     phoneController.dispose();
     notesController.dispose();
+    dueController.dispose();
   }
 }
 
@@ -1078,6 +1150,7 @@ class _CustomersPageState extends State<CustomersPage> {
                     final details = [
                       customer['father_name'],
                       customer['village'],
+                      customer['area_name'],
                       customer['phone'],
                     ]
                         .where(
@@ -1102,7 +1175,10 @@ class _CustomersPageState extends State<CustomersPage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(money(customer['total_paisa'])),
+                            if (((customer['remaining_paisa'] as num?)?.toInt() ?? 0) > 0)
+                              Text(money(customer['remaining_paisa']), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold))
+                            else
+                              Text(widget.bn ? 'পরিশোধিত' : 'PAID', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
                             PopupMenuButton<String>(
                               onSelected: (value) {
                                 if (value == 'edit') {
@@ -1197,7 +1273,7 @@ class CustomerHistory extends StatelessWidget {
               ),
               Text(
                 money(total),
-                style: Theme.of(context).textTheme.headlineMedium,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Colors.green, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
               if (deposits.isEmpty)
@@ -1369,26 +1445,37 @@ class ReportsPage extends StatelessWidget {
   final StoreRecord store;
   final bool bn;
 
+  Future<Map<String, Object>> loadReportData() async {
+    final results = await Future.wait<Object>([
+      AppDatabase.instance.deposits(store.id),
+      AppDatabase.instance.customers(store.id),
+      AppDatabase.instance.stats(store.id),
+    ]);
+    return {
+      'deposits': results[0],
+      'customers': results[1],
+      'stats': results[2],
+      'owner': (await AppDatabase.instance.getStore())?.ownerName ?? store.ownerName,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Map<String, Object?>>>(
-      future: AppDatabase.instance.deposits(store.id),
+    return FutureBuilder<Map<String, Object>>(
+      future: loadReportData(),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
-
         if (snapshot.hasError) {
           return Center(child: Text('Error: ${snapshot.error}'));
         }
-
-        final deposits = snapshot.data ?? [];
-
-        final total = deposits.fold<int>(
-          0,
-          (sum, deposit) =>
-              sum + ((deposit['amount_paisa'] as num?)?.toInt() ?? 0),
-        );
+        final data = snapshot.data;
+        if (data == null) return const SizedBox.shrink();
+        final deposits = data['deposits'] as List<Map<String, Object?>>;
+        final customers = data['customers'] as List<Map<String, Object?>>;
+        final stats = data['stats'] as Map<String, Object?>;
+        final total = (stats['total'] as num?)?.toInt() ?? 0;
 
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -1399,39 +1486,20 @@ class ReportsPage extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      store.name,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    Text(
-                      bn ? 'জমার সারসংক্ষেপ' : 'Deposit summary',
-                    ),
+                    Text(store.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                    Text(bn ? 'সম্পূর্ণ হিসাবের সারসংক্ষেপ' : 'Complete account summary'),
                     const SizedBox(height: 12),
-                    Text(
-                      bn ? 'মোট জমা' : 'Total deposits',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    Text(
-                      money(total),
-                      style: Theme.of(context)
-                          .textTheme
-                          .headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      '${deposits.length} '
-                      '${bn ? 'টি লেনদেন' : 'transactions'}',
-                    ),
+                    _ReportMetric(label: bn ? 'মোট বাকি' : 'Total due', value: money(stats['total_due']), color: Colors.red),
+                    _ReportMetric(label: bn ? 'মোট জমা' : 'Total collected', value: money(total), color: Colors.green),
+                    _ReportMetric(label: bn ? 'অবশিষ্ট বাকি' : 'Remaining due', value: money(stats['remaining_due']), color: Colors.red),
+                    _ReportMetric(label: bn ? 'মোট ক্রেতা' : 'Customers', value: '${stats['customers'] ?? 0}'),
+                    _ReportMetric(label: bn ? 'পরিশোধিত ক্রেতা' : 'Fully paid customers', value: '${stats['paid_customers'] ?? 0}', color: Colors.green),
+                    Text('${deposits.length} ${bn ? 'টি লেনদেন' : 'transactions'}'),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              bn ? 'সাম্প্রতিক লেনদেন' : 'Transactions',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -1440,20 +1508,19 @@ class ReportsPage extends StatelessWidget {
                       try {
                         await ReportExport.sharePdf(
                           storeName: store.name,
-                          owner: store.ownerName,
+                          owner: data['owner'] as String,
                           rows: deposits,
+                          customers: customers,
+                          stats: stats,
                           bangla: bn,
                         );
-                      } catch (e) {
+                      } catch (error) {
                         if (!context.mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('PDF error: $e')),
-                        );
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('PDF error: $error')));
                       }
                     },
                     icon: const Icon(Icons.picture_as_pdf),
-                    label: Text(bn ? 'PDF শেয়ার' : 'Share PDF'),
+                    label: Text(bn ? 'PDF এক্সপোর্ট' : 'Export PDF'),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1464,40 +1531,34 @@ class ReportsPage extends StatelessWidget {
                         await ReportExport.shareExcel(
                           storeName: store.name,
                           rows: deposits,
+                          customers: customers,
+                          stats: stats,
                         );
-                      } catch (e) {
+                      } catch (error) {
                         if (!context.mounted) return;
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Excel error: $e')),
-                        );
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Excel error: $error')));
                       }
                     },
                     icon: const Icon(Icons.table_chart),
-                    label: const Text('Excel'),
+                    label: Text(bn ? 'Excel এক্সপোর্ট' : 'Export Excel'),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            Text(bn ? 'সাম্প্রতিক জমা' : 'Recent deposits', style: Theme.of(context).textTheme.titleLarge),
             if (deposits.isEmpty)
-              Center(
-                child: Text(
-                  bn ? 'কোনো লেনদেন নেই' : 'No transactions yet',
-                ),
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Center(child: Text(bn ? 'কোনো লেনদেন নেই' : 'No transactions yet')),
               ),
             ...deposits.map((deposit) {
-              final date = DateTime.parse(
-                deposit['deposited_at'] as String,
-              );
-
+              final date = DateTime.parse(deposit['deposited_at'] as String);
               return Card(
                 child: ListTile(
                   title: Text(deposit['customer_name'] as String),
-                  subtitle: Text(
-                    DateFormat('d MMM yyyy').format(date),
-                  ),
-                  trailing: Text(money(deposit['amount_paisa'])),
+                  subtitle: Text(DateFormat('d MMM yyyy, hh:mm a').format(date)),
+                  trailing: Text(money(deposit['amount_paisa']), style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
                 ),
               );
             }),
@@ -1508,11 +1569,30 @@ class ReportsPage extends StatelessWidget {
   }
 }
 
+class _ReportMetric extends StatelessWidget {
+  const _ReportMetric({required this.label, required this.value, this.color});
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(label)),
+            Text(value, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+          ],
+        ),
+      );
+}
+
 // ============================================================
 // SETTINGS PAGE
 // ============================================================
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.store,
@@ -1528,112 +1608,220 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<bool> onLanguage;
   final ValueChanged<bool> onTheme;
 
-  Future<void> updateOwner(BuildContext context) async {
-    final controller = TextEditingController(
-      text: store.ownerName,
-    );
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
 
+class _SettingsPageState extends State<SettingsPage> {
+  String? profilePath;
+  String ownerName = '';
+  bool working = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ownerName = widget.store.ownerName;
+    loadProfile();
+  }
+
+  Future<void> loadProfile() async {
+    final path = await AppDatabase.instance.setting(widget.store.id, 'profile_image');
+    if (mounted) setState(() => profilePath = path);
+  }
+
+  Future<void> updateOwner() async {
+    final controller = TextEditingController(text: widget.store.ownerName);
     try {
-      await showDialog(
+      await showDialog<void>(
         context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: Text(
-              bn ? 'মালিকের নাম' : 'Owner name',
+        builder: (dialogContext) => AlertDialog(
+          title: Text(widget.bn ? 'মালিকের নাম' : 'Owner name'),
+          content: TextField(
+            controller: controller,
+            decoration: InputDecoration(
+              labelText: widget.bn ? 'মালিকের নাম' : 'Owner name',
+              border: const OutlineInputBorder(),
             ),
-            content: TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(widget.bn ? 'বাতিল' : 'Cancel'),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  try {
-                    await AppDatabase.instance.updateOwner(
-                      store.id,
-                      controller.text,
-                    );
-
-                    if (dialogContext.mounted) {
-                      Navigator.pop(dialogContext);
-                    }
-                  } catch (e) {
-                    if (!dialogContext.mounted) return;
-
-                    ScaffoldMessenger.of(dialogContext).showSnackBar(
-                      SnackBar(content: Text('Error: $e')),
-                    );
-                  }
-                },
-                child: const Text('Save'),
-              ),
-            ],
-          );
-        },
+            FilledButton(
+              onPressed: () async {
+                await AppDatabase.instance.updateOwner(widget.store.id, controller.text);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) setState(() => ownerName = controller.text.trim());
+              },
+              child: Text(widget.bn ? 'সংরক্ষণ' : 'Save'),
+            ),
+          ],
+        ),
       );
     } finally {
       controller.dispose();
     }
   }
 
+  Future<void> chooseProfileImage() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 88,
+        maxWidth: 1400,
+      );
+      if (picked == null) return;
+      final documents = await getApplicationDocumentsDirectory();
+      final extension = p.extension(picked.path).isEmpty ? '.jpg' : p.extension(picked.path);
+      final destination = File(p.join(documents.path, 'store_profile$extension'));
+      await File(picked.path).copy(destination.path);
+      await AppDatabase.instance.setSetting(widget.store.id, 'profile_image', destination.path);
+      if (mounted) setState(() => profilePath = destination.path);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${widget.bn ? 'ছবি নির্বাচন করা যায়নি' : 'Could not select image'}: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> exportBackup() async {
+    setState(() => working = true);
+    try {
+      final file = await AppDatabase.instance.createBackupFile();
+      await Share.shareXFiles(
+        [XFile(file.path, mimeType: 'application/zip')],
+        text: widget.bn ? 'স্টোর ডাটার ব্যাকআপ' : 'Shop data backup',
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${widget.bn ? 'ব্যাকআপ তৈরি হয়নি' : 'Backup failed'}: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  Future<void> restoreBackup() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(widget.bn ? 'ব্যাকআপ রিস্টোর করবেন?' : 'Restore backup?'),
+        content: Text(widget.bn
+            ? 'বর্তমান ডাটার পরিবর্তে ব্যাকআপের ডাটা বসবে। আগে বর্তমান ডাটার ব্যাকআপ নিন।'
+            : 'This replaces the current shop data with the selected backup. Export a backup of current data first.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(widget.bn ? 'না' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(widget.bn ? 'চালিয়ে যান' : 'Continue')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => working = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['zip', 'db', 'sqlite'],
+        withData: false,
+      );
+      final path = result?.files.single.path;
+      if (path == null) return;
+      await AppDatabase.instance.restoreBackup(path);
+      if (!mounted) return;
+      await loadProfile();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(widget.bn ? 'ব্যাকআপ সফলভাবে রিস্টোর হয়েছে। অ্যাপটি পুনরায় খুলুন।' : 'Backup restored. Please reopen the app.')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${widget.bn ? 'রিস্টোর ব্যর্থ' : 'Restore failed'}: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasProfile = profilePath != null && File(profilePath!).existsSync();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Card(
-          child: ListTile(
-            title: Text(store.name),
-            subtitle: Text(
-              store.ownerName.isEmpty
-                  ? 'Owner not set'
-                  : store.ownerName,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 32,
+                  backgroundImage: hasProfile ? FileImage(File(profilePath!)) : null,
+                  child: hasProfile ? null : const Icon(Icons.storefront, size: 30),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.store.name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                      Text(ownerName.isEmpty ? (widget.bn ? 'মালিকের নাম সেট করা হয়নি' : 'Owner not set') : ownerName),
+                    ],
+                  ),
+                ),
+                IconButton(onPressed: working ? null : chooseProfileImage, icon: const Icon(Icons.photo_camera_outlined), tooltip: widget.bn ? 'প্রোফাইল ছবি' : 'Store profile picture'),
+              ],
             ),
-            leading: const Icon(Icons.storefront),
           ),
         ),
         Card(
           child: SwitchListTile(
-            title: Text(
-              bn ? 'বাংলা ভাষা' : 'Bangla language',
-            ),
-            subtitle: Text(
-              bn ? 'বাংলা / English' : 'English / Bangla',
-            ),
-            value: bn,
-            onChanged: onLanguage,
+            title: Text(widget.bn ? 'বাংলা ভাষা' : 'Bangla language'),
+            subtitle: Text(widget.bn ? 'বাংলা / English' : 'English / Bangla'),
+            value: widget.bn,
+            onChanged: widget.onLanguage,
           ),
         ),
         Card(
           child: SwitchListTile(
-            title: Text(
-              bn ? 'ডার্ক থিম' : 'Dark theme',
-            ),
-            value: dark,
-            onChanged: onTheme,
+            title: Text(widget.bn ? 'ডার্ক থিম' : 'Dark theme'),
+            value: widget.dark,
+            onChanged: widget.onTheme,
           ),
         ),
         Card(
           child: ListTile(
-            title: Text(
-              bn ? 'মালিকের নাম পরিবর্তন' : 'Update proprietor name',
-            ),
+            title: Text(widget.bn ? 'মালিকের নাম পরিবর্তন' : 'Update proprietor name'),
             leading: const Icon(Icons.edit),
-            onTap: () => updateOwner(context),
+            onTap: working ? null : updateOwner,
           ),
         ),
         Card(
           child: ListTile(
-            title: Text(
-              bn ? 'স্টোর আইডি' : 'Store ID',
-            ),
-            subtitle: SelectableText(store.id),
+            leading: const Icon(Icons.backup_outlined),
+            title: Text(widget.bn ? 'ডাটা ব্যাকআপ এক্সপোর্ট' : 'Export data backup'),
+            subtitle: Text(widget.bn ? 'ডাটাবেস ও স্টোরের ছবি ZIP ফাইলে সেভ করুন' : 'Save database and store picture in a ZIP file'),
+            trailing: working ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.ios_share),
+            onTap: working ? null : exportBackup,
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.restore),
+            title: Text(widget.bn ? 'ব্যাকআপ রিস্টোর' : 'Restore backup'),
+            subtitle: Text(widget.bn ? 'আগে এক্সপোর্ট করা ZIP/DB ফাইল নির্বাচন করুন' : 'Choose a previously exported ZIP/DB file'),
+            onTap: working ? null : restoreBackup,
+          ),
+        ),
+        Card(
+          child: ListTile(
+            title: Text(widget.bn ? 'স্টোর আইডি' : 'Store ID'),
+            subtitle: SelectableText(widget.store.id),
             leading: const Icon(Icons.fingerprint),
           ),
         ),
@@ -1641,3 +1829,4 @@ class SettingsPage extends StatelessWidget {
     );
   }
 }
+
