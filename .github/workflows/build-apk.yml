@@ -18,11 +18,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Java 21 fixes the Android Lint runtime compatibility issue.
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
@@ -85,41 +86,45 @@ jobs:
               path.write_text(updated)
               print(f"Updated: {path}")
 
-          # Update app Gradle file.
-          app_gradle = Path("android/app/build.gradle.kts")
+          app_files = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle"),
+          ]
 
-          if not app_gradle.exists():
-              app_gradle = Path("android/app/build.gradle")
-
-          if not app_gradle.exists():
-              raise SystemExit("App Gradle file not found")
-
-          update_compile_sdk(app_gradle)
-
-          # Update file_picker Android build.gradle only.
-          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
-
-          plugin_build_files = list(
-              pub_cache.glob("file_picker-*/android/build.gradle")
-          ) + list(
-              pub_cache.glob("file_picker-*/android/build.gradle.kts")
+          app_file = next(
+              (p for p in app_files if p.exists()),
+              None
           )
 
-          if not plugin_build_files:
-              raise SystemExit(
-                  "file_picker Android build.gradle not found"
-              )
+          if app_file is None:
+              raise SystemExit("Android app Gradle file not found")
 
-          for gradle_file in plugin_build_files:
-              update_compile_sdk(gradle_file)
+          update_compile_sdk(app_file)
 
-          print("All required compile SDK declarations updated.")
+          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
+
+          plugin_files = (
+              list(pub_cache.glob("file_picker-*/android/build.gradle"))
+              + list(pub_cache.glob("file_picker-*/android/build.gradle.kts"))
+          )
+
+          if not plugin_files:
+              raise SystemExit("file_picker Gradle file not found")
+
+          for plugin_file in plugin_files:
+              update_compile_sdk(plugin_file)
+
+          print("Android compile SDK configuration completed.")
           PY
 
-      - name: Verify Android SDK
+      - name: Verify Java and Android SDK
         run: |
+          java -version
           test -d "$ANDROID_HOME/platforms/android-36"
-          echo "Android API 36 is installed."
+          echo "Java and Android SDK verification passed."
+
+      - name: Format
+        run: dart format lib test
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
