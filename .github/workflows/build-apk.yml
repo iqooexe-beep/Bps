@@ -43,50 +43,6 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
-      - name: Configure Android compile SDK
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          groovy = Path("android/app/build.gradle")
-          kotlin = Path("android/app/build.gradle.kts")
-
-          if kotlin.exists():
-              path = kotlin
-              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$'
-              replacement = r'\g<1>compileSdk = 36'
-          elif groovy.exists():
-              path = groovy
-              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$'
-              replacement = r'\g<1>compileSdkVersion 36'
-          else:
-              raise SystemExit("Android app Gradle file not found")
-
-          content = path.read_text()
-
-          updated, count = re.subn(
-              pattern,
-              replacement,
-              content,
-              count=1,
-              flags=re.MULTILINE
-          )
-
-          if count == 0:
-              raise SystemExit("Could not find compileSdk declaration")
-
-          path.write_text(updated)
-
-          print(f"Updated {path} to Android API 36")
-          PY
-
-      - name: Verify Android SDK
-        run: |
-          echo "Android SDK location: $ANDROID_HOME"
-          test -d "$ANDROID_HOME/platforms/android-36"
-          echo "Android API 36 is installed"
-
       - name: Verify Bengali font
         run: |
           test -s assets/fonts/NotoSansBengali.ttf
@@ -94,8 +50,86 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Format
-        run: dart format lib test
+      - name: Update Android compile SDK
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          pattern = re.compile(
+              r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$',
+              re.MULTILINE
+          )
+
+          def update_gradle(path):
+              content = path.read_text()
+
+              if path.suffix == ".kts":
+                  replacement = r'\g<1>compileSdk = 36'
+              elif "compileSdkVersion" in content:
+                  replacement = r'\g<1>compileSdkVersion 36'
+              else:
+                  replacement = r'\g<1>compileSdk = 36'
+
+              updated, count = pattern.subn(
+                  replacement,
+                  content,
+                  count=1
+              )
+
+              if count == 0:
+                  raise RuntimeError(
+                      f"No compileSdk declaration found in {path}"
+                  )
+
+              path.write_text(updated)
+              print(f"Updated: {path}")
+
+          # Update the main Android application.
+          app_files = [
+              Path("android/app/build.gradle"),
+              Path("android/app/build.gradle.kts"),
+          ]
+
+          app_found = False
+
+          for path in app_files:
+              if path.exists():
+                  update_gradle(path)
+                  app_found = True
+
+          if not app_found:
+              raise SystemExit("App Gradle file not found")
+
+          # Update the downloaded file_picker plugin.
+          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
+
+          plugin_files = []
+
+          if pub_cache.exists():
+              for plugin_dir in pub_cache.glob("file_picker-*/android"):
+                  plugin_files.extend(
+                      plugin_dir.rglob("*.gradle")
+                  )
+                  plugin_files.extend(
+                      plugin_dir.rglob("*.gradle.kts")
+                  )
+
+          if not plugin_files:
+              raise SystemExit(
+                  "file_picker Gradle files were not found in Pub cache"
+              )
+
+          for path in plugin_files:
+              update_gradle(path)
+
+          print("Android compile SDK configuration completed.")
+          PY
+
+      - name: Verify Android SDK
+        run: |
+          test -d "$ANDROID_HOME/platforms/android-36"
+          echo "Android API 36 is installed."
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
