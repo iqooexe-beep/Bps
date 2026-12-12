@@ -36,8 +36,17 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
+      - name: Download Bengali PDF font
+        run: |
+          mkdir -p assets/fonts
+          curl -L --fail --retry 3 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwght%5D.ttf' -o assets/fonts/NotoSansBengali.ttf
+          test "$(stat -c%s assets/fonts/NotoSansBengali.ttf)" -gt 100000
+
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Format
+        run: dart format lib test
 
       - name: Analyze
         run: flutter analyze --no-fatal-infos
