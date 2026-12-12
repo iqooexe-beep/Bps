@@ -2,10 +2,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:bangla_pdf/widgets.dart' as pw;
 import 'package:share_plus/share_plus.dart';
 
 class ReportExport {
@@ -29,9 +28,6 @@ class ReportExport {
     required bool bangla,
   }) async {
     final document = pw.Document();
-    final fontData = await rootBundle.load('assets/fonts/NotoSansBengali.ttf');
-    final font = pw.Font.ttf(fontData);
-    final theme = pw.ThemeData.withFont(base: font, bold: font);
     final totalDue = stats['total_due'] ?? 0;
     final collected = stats['total'] ?? 0;
     final remaining = stats['remaining_due'] ?? 0;
@@ -42,7 +38,6 @@ class ReportExport {
     document.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        theme: theme,
         margin: const pw.EdgeInsets.all(28),
         header: (context) => pw.Container(
           alignment: pw.Alignment.centerRight,
