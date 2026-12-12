@@ -44,9 +44,19 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
-      - name: Verify Bengali font
+      - name: Download and verify Bengali font
         run: |
-          test -s assets/fonts/NotoSansBengali.ttf
+          mkdir -p assets/fonts
+          curl --fail --location --retry 3 \
+            "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf" \
+            --output assets/fonts/NotoSansBengali.ttf
+          python3 - <<'PY'
+          from pathlib import Path
+          font = Path("assets/fonts/NotoSansBengali.ttf").read_bytes()
+          if len(font) < 10000 or font[:4] != b"\x00\x01\x00\x00":
+              raise SystemExit("Downloaded Bengali font is invalid")
+          print(f"Verified Bengali TTF font: {len(font)} bytes")
+          PY
 
       - name: Install dependencies
         run: flutter pub get
