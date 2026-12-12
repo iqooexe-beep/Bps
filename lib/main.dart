@@ -1,5 +1,6 @@
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'core/database/app_database.dart';
@@ -96,10 +98,7 @@ class _ShopAppState extends State<ShopApp> {
 
   @override
   Widget build(BuildContext context) {
-    const navy = Color(0xFF17365D);
-    const blue = Color(0xFF2463A6);
-    const borderBlue = Color(0xFFD5E2F0);
-    const cardRadius = 6.0;
+    const seed = Color(0xFF168447);
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -107,94 +106,28 @@ class _ShopAppState extends State<ShopApp> {
       themeMode: dark ? ThemeMode.dark : ThemeMode.light,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: blue,
-          brightness: Brightness.light,
-        ).copyWith(
-          primary: blue,
-          secondary: navy,
-          error: const Color(0xFFD32F2F),
-          surface: Colors.white,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF4F7FB),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: navy,
-          elevation: 0,
-          centerTitle: false,
-          surfaceTintColor: Colors.transparent,
-          titleTextStyle: TextStyle(
-            color: navy,
-            fontSize: 20,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        textTheme: ThemeData.light().textTheme.apply(
-          bodyColor: const Color(0xFF243447),
-          displayColor: navy,
-        ),
+        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.light).copyWith(error: const Color(0xFFD32F2F)),
+        scaffoldBackgroundColor: const Color(0xFFF1F8F2),
+        textTheme: ThemeData.light().textTheme.apply(bodyColor: Colors.black, displayColor: Colors.black).copyWith(bodyMedium: const TextStyle(fontWeight: FontWeight.w600), bodyLarge: const TextStyle(fontWeight: FontWeight.w600)),
         cardTheme: CardThemeData(
-          color: Colors.white,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
-            side: const BorderSide(color: borderBlue, width: 1),
+            borderRadius: BorderRadius.circular(18),
           ),
         ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFFFAFCFF),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
-            borderSide: const BorderSide(color: borderBlue),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
-            borderSide: const BorderSide(color: borderBlue),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
-            borderSide: const BorderSide(color: blue, width: 1.5),
-          ),
-        ),
-        dividerColor: borderBlue,
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF70A9E8),
+          seedColor: const Color(0xFF39FF88),
           brightness: Brightness.dark,
-          surface: const Color(0xFF172334),
-        ).copyWith(
-          primary: const Color(0xFF80B7F2),
-          secondary: const Color(0xFFB5D5F7),
-          error: const Color(0xFFFF6B6B),
+          surface: const Color(0xFF151A20),
         ),
-        scaffoldBackgroundColor: const Color(0xFF101A28),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF172334),
-          foregroundColor: Colors.white,
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-        ),
+        scaffoldBackgroundColor: const Color(0xFF07130D),
         cardTheme: CardThemeData(
-          color: const Color(0xFF172334),
-          elevation: 0,
-          surfaceTintColor: Colors.transparent,
-          margin: EdgeInsets.zero,
+          color: const Color(0xFF102319),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
-            side: const BorderSide(color: Color(0xFF344B66), width: 1),
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: const Color(0xFF1D2B3D),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(cardRadius),
+            borderRadius: BorderRadius.circular(18),
           ),
         ),
       ),
@@ -1504,6 +1437,47 @@ class _AreasPageState extends State<AreasPage> {
 // REPORTS PAGE
 // ============================================================
 
+class PdfReportPreviewPage extends StatelessWidget {
+  const PdfReportPreviewPage({
+    super.key,
+    required this.pdfBytes,
+    required this.bangla,
+    required this.storeName,
+  });
+
+  final Uint8List pdfBytes;
+  final bool bangla;
+  final String storeName;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(bangla ? 'PDF প্রিভিউ' : 'PDF Preview'),
+      ),
+      body: PdfPreview(
+        build: (_) async => pdfBytes,
+        pdfFileName: 'shop_account_report.pdf',
+        allowSharing: true,
+        allowPrinting: true,
+        canChangePageFormat: false,
+        canChangeOrientation: false,
+        canDebug: false,
+        loadingWidget: const Center(child: CircularProgressIndicator()),
+        onError: (context, error) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              '${bangla ? 'PDF তৈরি করা যায়নি' : 'Could not display PDF'}: $error',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class ReportsPage extends StatelessWidget {
   const ReportsPage({
     super.key,
@@ -1575,13 +1549,23 @@ class ReportsPage extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () async {
                       try {
-                        await ReportExport.sharePdf(
+                        final pdfBytes = await ReportExport.generatePdf(
                           storeName: store.name,
                           owner: data['owner'] as String,
                           rows: deposits,
                           customers: customers,
                           stats: stats,
                           bangla: bn,
+                        );
+                        if (!context.mounted) return;
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PdfReportPreviewPage(
+                              pdfBytes: pdfBytes,
+                              bangla: bn,
+                              storeName: store.name,
+                            ),
+                          ),
                         );
                       } catch (error) {
                         if (!context.mounted) return;
