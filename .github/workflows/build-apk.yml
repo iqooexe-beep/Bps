@@ -50,19 +50,19 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Update Android compile SDK
+      - name: Configure Android compile SDK 36
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          pattern = re.compile(
-              r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$',
-              re.MULTILINE
-          )
-
-          def update_gradle(path):
+          def update_compile_sdk(path):
               content = path.read_text()
+
+              pattern = re.compile(
+                  r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$',
+                  re.MULTILINE
+              )
 
               if path.suffix == ".kts":
                   replacement = r'\g<1>compileSdk = 36'
@@ -79,51 +79,41 @@ jobs:
 
               if count == 0:
                   raise RuntimeError(
-                      f"No compileSdk declaration found in {path}"
+                      f"No compileSdk declaration found: {path}"
                   )
 
               path.write_text(updated)
               print(f"Updated: {path}")
 
-          # Update the main Android application.
-          app_files = [
-              Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts"),
-          ]
+          # Update app Gradle file.
+          app_gradle = Path("android/app/build.gradle.kts")
 
-          app_found = False
+          if not app_gradle.exists():
+              app_gradle = Path("android/app/build.gradle")
 
-          for path in app_files:
-              if path.exists():
-                  update_gradle(path)
-                  app_found = True
-
-          if not app_found:
+          if not app_gradle.exists():
               raise SystemExit("App Gradle file not found")
 
-          # Update the downloaded file_picker plugin.
+          update_compile_sdk(app_gradle)
+
+          # Update file_picker Android build.gradle only.
           pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          plugin_files = []
+          plugin_build_files = list(
+              pub_cache.glob("file_picker-*/android/build.gradle")
+          ) + list(
+              pub_cache.glob("file_picker-*/android/build.gradle.kts")
+          )
 
-          if pub_cache.exists():
-              for plugin_dir in pub_cache.glob("file_picker-*/android"):
-                  plugin_files.extend(
-                      plugin_dir.rglob("*.gradle")
-                  )
-                  plugin_files.extend(
-                      plugin_dir.rglob("*.gradle.kts")
-                  )
-
-          if not plugin_files:
+          if not plugin_build_files:
               raise SystemExit(
-                  "file_picker Gradle files were not found in Pub cache"
+                  "file_picker Android build.gradle not found"
               )
 
-          for path in plugin_files:
-              update_gradle(path)
+          for gradle_file in plugin_build_files:
+              update_compile_sdk(gradle_file)
 
-          print("Android compile SDK configuration completed.")
+          print("All required compile SDK declarations updated.")
           PY
 
       - name: Verify Android SDK
