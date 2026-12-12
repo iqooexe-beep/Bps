@@ -36,6 +36,54 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
+      - name: Install Android SDK 36
+        run: |
+          sdkmanager "platforms;android-36"
+          yes | sdkmanager --licenses || true
+
+      - name: Set Android compile SDK to 36
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          files = [
+              Path("android/app/build.gradle"),
+              Path("android/app/build.gradle.kts"),
+          ]
+
+          found = False
+
+          for path in files:
+              if not path.exists():
+                  continue
+
+              found = True
+              content = path.read_text()
+
+              content, count1 = re.subn(
+                  r'^(\s*)compileSdkVersion\s+.*$',
+                  r'\g<1>compileSdkVersion 36',
+                  content,
+                  flags=re.MULTILINE
+              )
+
+              content, count2 = re.subn(
+                  r'^(\s*)compileSdk\s*=\s*.*$',
+                  r'\g<1>compileSdk = 36',
+                  content,
+                  flags=re.MULTILINE
+              )
+
+              path.write_text(content)
+
+              print(f"Updated {path}: {count1 + count2} line(s)")
+
+          if not found:
+              raise SystemExit("Android app Gradle file not found")
+
+          PY
+
       - name: Verify Bengali font
         run: |
           test -f assets/fonts/NotoSansBengali.ttf
