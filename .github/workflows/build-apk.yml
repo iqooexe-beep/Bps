@@ -24,6 +24,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: |
+            platforms;android-36
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -36,54 +43,49 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK 36
-        run: |
-          sdkmanager "platforms;android-36"
-          yes | sdkmanager --licenses
-
-      - name: Update compile SDK
+      - name: Configure Android compile SDK
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          paths = [
-              Path("android/app/build.gradle"),
-              Path("android/app/build.gradle.kts"),
-          ]
+          groovy = Path("android/app/build.gradle")
+          kotlin = Path("android/app/build.gradle.kts")
 
-          found = False
+          if kotlin.exists():
+              path = kotlin
+              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$'
+              replacement = r'\g<1>compileSdk = 36'
+          elif groovy.exists():
+              path = groovy
+              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$'
+              replacement = r'\g<1>compileSdkVersion 36'
+          else:
+              raise SystemExit("Android app Gradle file not found")
 
-          for path in paths:
-              if not path.exists():
-                  continue
+          content = path.read_text()
 
-              found = True
-              content = path.read_text()
+          updated, count = re.subn(
+              pattern,
+              replacement,
+              content,
+              count=1,
+              flags=re.MULTILINE
+          )
 
-              pattern = r'^(\s*)compileSdk(?:Version)?\s*(?:=)?\s*.*$'
+          if count == 0:
+              raise SystemExit("Could not find compileSdk declaration")
 
-              updated, count = re.subn(
-                  pattern,
-                  r'\g<1>compileSdk = 36',
-                  content,
-                  flags=re.MULTILINE
-              )
+          path.write_text(updated)
 
-              if count == 0:
-                  raise SystemExit(
-                      f"Could not find compileSdk declaration in {path}"
-                  )
-
-              path.write_text(updated)
-              print(f"Updated {path} to compileSdk 36")
-
-          if not found:
-              raise SystemExit("Android Gradle file not found")
+          print(f"Updated {path} to Android API 36")
           PY
+
+      - name: Verify Android SDK
+        run: |
+          echo "Android SDK location: $ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms/android-36"
+          echo "Android API 36 is installed"
 
       - name: Verify Bengali font
         run: |
