@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:excel/excel.dart';
 import 'package:flutter/services.dart';
@@ -19,7 +20,7 @@ class ReportExport {
   static String _money(Object? paisa) =>
       '৳${(((paisa as num?)?.toDouble() ?? 0) / 100).toStringAsFixed(2)}';
 
-  static Future<void> sharePdf({
+  static Future<Uint8List> generatePdf({
     required String storeName,
     required String owner,
     required List<Map<String, Object?>> rows,
@@ -29,18 +30,6 @@ class ReportExport {
   }) async {
     final document = pw.Document();
     final fontData = await rootBundle.load('assets/fonts/NotoSansBengali.ttf');
-    // TrueType fonts begin with the 0x00010000 signature. Fail clearly if
-    // a placeholder or incomplete font was accidentally bundled.
-    if (fontData.lengthInBytes < 10000 ||
-        fontData.getUint8(0) != 0x00 ||
-        fontData.getUint8(1) != 0x01 ||
-        fontData.getUint8(2) != 0x00 ||
-        fontData.getUint8(3) != 0x00) {
-      throw StateError(
-        'Bengali PDF font is missing or invalid. Please rebuild the app '
-        'after downloading assets/fonts/NotoSansBengali.ttf.',
-      );
-    }
     final font = pw.Font.ttf(fontData);
     final theme = pw.ThemeData.withFont(base: font, bold: font);
     final totalDue = stats['total_due'] ?? 0;
@@ -122,10 +111,7 @@ class ReportExport {
       ),
     );
 
-    final directory = await getTemporaryDirectory();
-    final file = File('${directory.path}/shop_account_report.pdf');
-    await file.writeAsBytes(await document.save(), flush: true);
-    await Share.shareXFiles([XFile(file.path, mimeType: 'application/pdf')], text: storeName);
+    return document.save();
   }
 
   static Future<void> shareExcel({
