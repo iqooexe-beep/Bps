@@ -58,6 +58,44 @@ jobs:
             flutter create --platforms=android --org com.iqooexe_beep .
           fi
 
+      - name: Download real Bengali font
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p assets/fonts
+
+          FONT_URL="https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth,wght%5D.ttf"
+
+          curl --fail --location \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            "$FONT_URL" \
+            --output assets/fonts/NotoSansBengali.ttf
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          font = Path("assets/fonts/NotoSansBengali.ttf")
+          data = font.read_bytes()
+
+          if len(data) < 50000:
+              raise SystemExit(
+                  f"Invalid Bengali font: only {len(data)} bytes"
+              )
+
+          if data[:4] not in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+              raise SystemExit(
+                  f"Invalid TTF/OTF signature: {data[:4]!r}"
+              )
+
+          print(f"Valid Bengali font downloaded: {len(data)} bytes")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
       - name: Configure Maven mirror and Android SDK
         run: |
           python3 - <<'PY'
@@ -65,6 +103,7 @@ jobs:
           from pathlib import Path
 
           settings = Path("android/settings.gradle.kts")
+
           if not settings.exists():
               raise SystemExit("Android settings file not found")
 
@@ -72,16 +111,17 @@ jobs:
 
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
 
-          content = content.replace(
-              "repositories {",
-              "repositories {\n        " + mirror
-          )
+          if "maven-central.storage-download.googleapis.com" not in content:
+              content = content.replace(
+                  "repositories {",
+                  "repositories {\n        " + mirror
+              )
 
           settings.write_text(content)
-          print("Maven mirror configured.")
 
           def update_compile_sdk(path):
               content = path.read_text()
+
               pattern = re.compile(
                   r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$',
                   re.MULTILINE
@@ -99,7 +139,9 @@ jobs:
               )
 
               if count == 0:
-                  raise RuntimeError(f"No compileSdk found: {path}")
+                  raise RuntimeError(
+                      f"No compileSdk declaration found: {path}"
+                  )
 
               path.write_text(updated)
               print(f"Updated: {path}")
@@ -109,7 +151,10 @@ jobs:
               Path("android/app/build.gradle")
           ]
 
-          app_file = next((p for p in app_files if p.exists()), None)
+          app_file = next(
+              (p for p in app_files if p.exists()),
+              None
+          )
 
           if app_file is None:
               raise SystemExit("Android app Gradle file not found")
@@ -135,9 +180,6 @@ jobs:
           java -version
           test -d "$ANDROID_HOME/platforms/android-36"
           test -s assets/fonts/NotoSansBengali.ttf
-
-      - name: Install dependencies
-        run: flutter pub get
 
       - name: Format
         run: dart format lib test
@@ -165,7 +207,7 @@ jobs:
 
             if [ "$attempt" -lt 4 ]; then
               wait_seconds=$((attempt * 30))
-              echo "Waiting ${wait_seconds} seconds before retry..."
+              echo "Waiting ${wait_seconds} seconds..."
               sleep "$wait_seconds"
             fi
           done
