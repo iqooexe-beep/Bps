@@ -16,15 +16,12 @@ dependencies:
   uuid: ^4.5.1
   intl: ^0.19.0
 
-  # PDF generation and Bengali text
   pdf: ^3.13.0
   bangla_pdf: ^1.9.2
   printing: ^5.14.3
 
-  # Excel export
   excel_ce: ^5.0.1
 
-  # File handling and sharing
   path_provider: ^2.1.4
   share_plus: ^10.1.2
   archive: ^4.0.0
@@ -35,6 +32,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+
+dependency_overrides:
+  xml: 7.0.1
 
 flutter:
   uses-material-design: true
