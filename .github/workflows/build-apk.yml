@@ -1,43 +1,222 @@
+name: Build Shop Management APK
 
-name: shop_management
-description: Offline-first bilingual shop management application.
-publish_to: 'none'
-version: 1.0.0+1
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
-environment:
-  sdk: '>=3.3.0 <4.0.0'
+permissions:
+  contents: read
 
-dependencies:
-  flutter:
-    sdk: flutter
+concurrency:
+  group: shop-apk-${{ github.ref }}
+  cancel-in-progress: true
 
-  sqflite: ^2.3.3+1
-  path: ^1.9.0
-  uuid: ^4.5.1
-  intl: ^0.19.0
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
 
-  pdf: ^3.13.0
-  bangla_pdf: ^1.9.2
-  printing: ^5.14.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-  excel_ce: ^5.0.1
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
 
-  path_provider: ^2.1.4
-  share_plus: ^10.1.2
-  archive: ^4.0.0
-  file_picker: ^8.1.7
-  image_picker: ^1.1.2
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: |
+            platforms;android-36
 
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
-  flutter_lints: ^4.0.0
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
 
-dependency_overrides:
-  xml: 7.0.1
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'pubspec.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
-flutter:
-  uses-material-design: true
+      - name: Generate Android files
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.iqooexe_beep .
+          fi
 
-  assets:
-    - assets/fonts/NotoSansBengali.ttf
+      - name: Download real Bengali font
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p assets/fonts
+
+          FONT_URL="https://raw.githubusercontent.com/google/fonts/main/ofl/notosansbengali/NotoSansBengali%5Bwdth,wght%5D.ttf"
+
+          curl --fail --location \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            "$FONT_URL" \
+            --output assets/fonts/NotoSansBengali.ttf
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          font = Path("assets/fonts/NotoSansBengali.ttf")
+          data = font.read_bytes()
+
+          if len(data) < 50000:
+              raise SystemExit(
+                  f"Invalid Bengali font: only {len(data)} bytes"
+              )
+
+          if data[:4] not in (b"\x00\x01\x00\x00", b"OTTO", b"true"):
+              raise SystemExit(
+                  f"Invalid TTF/OTF signature: {data[:4]!r}"
+              )
+
+          print(f"Valid Bengali font downloaded: {len(data)} bytes")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Configure Maven mirror and Android SDK
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          settings = Path("android/settings.gradle.kts")
+
+          if not settings.exists():
+              raise SystemExit("Android settings file not found")
+
+          content = settings.read_text()
+
+          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+
+          if "maven-central.storage-download.googleapis.com" not in content:
+              content = content.replace(
+                  "repositories {",
+                  "repositories {\n        " + mirror
+              )
+
+          settings.write_text(content)
+
+          def update_compile_sdk(path):
+              content = path.read_text()
+
+              pattern = re.compile(
+                  r'^(\s*)compileSdk(?:Version)?\s*(?:=\s*)?.*$',
+                  re.MULTILINE
+              )
+
+              if path.suffix == ".kts":
+                  replacement = r'\g<1>compileSdk = 36'
+              elif "compileSdkVersion" in content:
+                  replacement = r'\g<1>compileSdkVersion 36'
+              else:
+                  replacement = r'\g<1>compileSdk = 36'
+
+              updated, count = pattern.subn(
+                  replacement, content, count=1
+              )
+
+              if count == 0:
+                  raise RuntimeError(
+                      f"No compileSdk declaration found: {path}"
+                  )
+
+              path.write_text(updated)
+              print(f"Updated: {path}")
+
+          app_files = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle")
+          ]
+
+          app_file = next(
+              (p for p in app_files if p.exists()),
+              None
+          )
+
+          if app_file is None:
+              raise SystemExit("Android app Gradle file not found")
+
+          update_compile_sdk(app_file)
+
+          pub_cache = Path.home() / ".pub-cache/hosted/pub.dev"
+
+          plugin_files = (
+              list(pub_cache.glob("file_picker-*/android/build.gradle"))
+              + list(pub_cache.glob("file_picker-*/android/build.gradle.kts"))
+          )
+
+          if not plugin_files:
+              raise SystemExit("file_picker Gradle file not found")
+
+          for plugin_file in plugin_files:
+              update_compile_sdk(plugin_file)
+          PY
+
+      - name: Verify environment
+        run: |
+          java -version
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -s assets/fonts/NotoSansBengali.ttf
+
+      - name: Format
+        run: dart format lib test
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        run: flutter test
+
+      - name: Build APK with retry
+        shell: bash
+        run: |
+          set +e
+
+          for attempt in 1 2 3 4; do
+            echo "Build attempt ${attempt}/4"
+
+            flutter build apk --release
+            result=$?
+
+            if [ "$result" -eq 0 ]; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 4 ]; then
+              wait_seconds=$((attempt * 30))
+              echo "Waiting ${wait_seconds} seconds..."
+              sleep "$wait_seconds"
+            fi
+          done
+
+          echo "APK build failed after four attempts."
+          exit 1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Shop-Management-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
