@@ -51,7 +51,7 @@ class ReportExport {
           pw.Text(bangla ? 'সম্পূর্ণ হিসাব প্রতিবেদন' : 'Complete account report', style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
           pw.Text(_date(DateTime.now().toIso8601String()), style: const pw.TextStyle(fontSize: 9)),
           pw.SizedBox(height: 12),
-          pw.Table.fromTextArray(
+          pw.TableHelper.fromTextArray(
             headers: [bangla ? 'সারসংক্ষেপ' : 'Summary', bangla ? 'পরিমাণ' : 'Value'],
             data: [
               [labels[0], '${stats['customers'] ?? 0}'],
@@ -69,7 +69,7 @@ class ReportExport {
           pw.SizedBox(height: 18),
           pw.Text(bangla ? 'গ্রাহকদের বকেয়ার তালিকা' : 'Customer due list', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 6),
-          pw.Table.fromTextArray(
+          pw.TableHelper.fromTextArray(
             headers: bangla ? ['নাম', 'এলাকা', 'মোট বাকি', 'জমা', 'অবশিষ্ট'] : ['Customer', 'Area', 'Original due', 'Collected', 'Remaining'],
             data: customers.map((customer) => [
               '${customer['name'] ?? ''}',
@@ -86,7 +86,7 @@ class ReportExport {
           pw.SizedBox(height: 18),
           pw.Text(bangla ? 'জমার বিস্তারিত' : 'Deposit transactions', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 6),
-          pw.Table.fromTextArray(
+          pw.TableHelper.fromTextArray(
             headers: bangla ? ['ক্রমিক', 'তারিখ', 'গ্রাহক', 'জমা', 'মন্তব্য'] : ['No.', 'Date', 'Customer', 'Deposit', 'Remarks'],
             data: [
               for (var i = 0; i < rows.length; i++) [
